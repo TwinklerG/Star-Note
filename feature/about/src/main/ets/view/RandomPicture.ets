@@ -6,9 +6,20 @@ import { image } from '@kit.ImageKit';
 export default struct RandomPicture {
   @Consume("WebPageStack") aboutPageStack: NavPathStack;
   @State image: PixelMap | undefined = undefined;
+  private active: boolean = false;
+
   aboutToAppear(): void {
+    this.active = true;
     this.getPicture()
   }
+
+  aboutToDisappear(): void {
+    this.active = false;
+    this.image?.release().catch((error: BusinessError) => {
+      console.error(`pixel map release failed: ${error.message}`);
+    });
+  }
+
   build() {
     NavDestination() {
       Text($r("app.string.2D_tip"))
@@ -23,24 +34,33 @@ export default struct RandomPicture {
     }
     .hideTitleBar(true)
   }
-  getPicture() {
-    let OutData: http.HttpResponse
-    http.createHttp().request("https://api.lypce.com/pe.php",
-      (error: BusinessError, data: http.HttpResponse) => {
-        if (error) {
-          console.error(`http request failed with. Code: ${error.code}, message: ${error.message}`);
-        } else {
-          OutData = data
-          let code: http.ResponseCode | number = OutData.responseCode
-          if (http.ResponseCode.OK === code) {
-            let imageData: ArrayBuffer = OutData.result as ArrayBuffer;
-            let imageSource: image.ImageSource = image.createImageSource(imageData);
-            imageSource.createPixelMap().then((pixelMap: PixelMap) => {
-              this.image = pixelMap
-            })
-          }
-        }
+
+  async getPicture(): Promise<void> {
+    const request: http.HttpRequest = http.createHttp();
+    try {
+      const data: http.HttpResponse = await request.request("https://api.lypce.com/pe.php");
+      if (!this.active || data.responseCode !== http.ResponseCode.OK) {
+        return;
       }
-    )
+      const source: image.ImageSource = image.createImageSource(data.result as ArrayBuffer);
+      try {
+        const pixelMap: PixelMap = await source.createPixelMap();
+        const unused: PixelMap | undefined = this.active ? this.image : pixelMap;
+        try {
+          if (this.active) {
+            this.image = pixelMap;
+          }
+        } finally {
+          await unused?.release();
+        }
+      } finally {
+        await source.release();
+      }
+    } catch (error) {
+      const err: BusinessError = error as BusinessError;
+      console.error(`picture load failed. Code: ${err.code}, message: ${err.message}`);
+    } finally {
+      request.destroy();
+    }
   }
 }

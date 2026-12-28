@@ -6,6 +6,35 @@ export default struct Webview {
   @Consume("WebPageStack") aboutPageStack: NavPathStack;
   @State webSrc: string = "https://baidu.com";
 
+  private intervalId: number = -1;
+  private timeoutId: number = -1;
+
+  aboutToDisappear(): void {
+    this.stopUrlPolling();
+  }
+
+  private stopUrlPolling(): void {
+    clearInterval(this.intervalId);
+    clearTimeout(this.timeoutId);
+    this.intervalId = -1;
+    this.timeoutId = -1;
+  }
+
+  private startUrlPolling(): void {
+    if (this.intervalId === -1) {
+      this.intervalId = setInterval(() => {
+        const url: string = this.controller.getUrl();
+        if (url !== this.webSrc) {
+          this.webSrc = url;
+        }
+      }, 100);
+    }
+    clearTimeout(this.timeoutId);
+    this.timeoutId = setTimeout(() => {
+      this.stopUrlPolling();
+    }, 5000);
+  }
+
   build() {
     NavDestination() {
       Column() {
@@ -46,14 +75,7 @@ export default struct Webview {
           .width("100%")
           .zoomAccess(true)
           .onClick(() => {
-            const intervalId = setInterval(() => {
-              if (this.controller.getUrl() !== this.webSrc) {
-                this.webSrc = this.controller.getUrl();
-              }
-            }, 100)
-            setTimeout(() => {
-              clearInterval(intervalId);
-            }, 5000)
+            this.startUrlPolling();
           })
       }
       .width('100%')
